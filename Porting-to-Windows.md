@@ -16,7 +16,7 @@ Note some convenient options, unless you want to run both systems natively:
 
 Download [Build Tools for Visual Studio 2019](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2019) and install it, with "C++ build tools" and "C++ ATL".
 
-Either open it directly and set it up like in ![the screenshot](https://i.imgur.com/QsDJnjw.png) or just run this command (keep the terminal open until it finishes):
+Either open it directly and set it up like in [**the screenshot**](https://i.imgur.com/QsDJnjw.png) or just run this command (keep the terminal open until it finishes):
 
 ```powershell
 .\vs_buildtools.exe --passive --norestart --wait --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.ATL --includeRecommended
@@ -24,7 +24,9 @@ Either open it directly and set it up like in ![the screenshot](https://i.imgur.
 
 To use these tools (like *cl.exe*), one needs to run from *x64 Native Tools Command Prompt for VS 2019* (find it in the Start menu).
 
-You can also turn any Command Prompt session into such a special one by running `"C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Auxiliary\Build\vcvarsall.bat"` in it. This works only for a CMD prompt, but then you can also turn it into a PowerShell prompt, if wanted, by running `powershell` afterwards.
+You can also turn any Command Prompt session into such a special one by running `"C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Auxiliary\Build\vcvarsall.bat"` in it.
+
+Either way, you can then turn this CMD prompt into a PowerShell prompt, if wanted, by running `powershell`.
 
 ### CMake
 
@@ -51,7 +53,7 @@ mv libatomic_ops-* bdwgc\libatomic_ops
 
 # Build libgc
 cd bdwgc
-cmake . -DBUILD_SHARED_LIBS=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+cmake . -DBUILD_SHARED_LIBS=OFF -Denable_large_config=ON -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
 cmake --build . --config Release
 cd ..
 
@@ -95,6 +97,10 @@ Hello world!
 
 ## Combining and automating the two steps
 
+### Windows as the main system
+
+If using WSL, one can always reach Crystal on Linux by running `bash -c crystal ...`
+
 ### Windows as the dependent system
 
 One can [set up the SSH server](https://docs.microsoft.com/en-us/windows/iot-core/connect-your-device/ssh) on Windows and expose it on the network (e.g. Bridged Adapter in VirtualBox).
@@ -119,7 +125,6 @@ del cross.exe
 cl cross.obj /Fecross pcre.lib gc.lib advapi32.lib libcmt.lib legacy_stdio_definitions.lib
 .\cross.exe
 EOF
-printf "\r"
 ```
 </details>
 
@@ -161,10 +166,6 @@ printf "\r"
 ```
 </details>
 
-### Windows as the main system
-
-If using WSL, one can always reach Crystal on Linux by running `bash -c crystal ...`
-
 # Porting guidelines
 
 Just match namings 1:1 for types, functions and struct fields as much as possible. If Windows uses UPPERCASE, then use UPPERCASE, if it uses CamelCase then use CamelCase, and so on. The only exception is lowercased type names, which must be transformed. Habit in bindings is to CamelCase them (e.g. `size_t` -> `SizeT`).
@@ -173,13 +174,40 @@ Binding functions can start with an uppercase letter since some versions back, s
 
 # Running Crystal compiler on Windows (bootstrapping)
 
-## LLVM
+## Building LLVM
 
-```terminal
-cmake .. -G "Visual Studio 15 2017 Win64" -Thost=x64 ^
-         -DCMAKE_INSTALL_PREFIX="C:\Program Files\llvm" ^
-         -DLLVM_TARGETS_TO_BUILD="X86" -DLLVM_PARALLEL_LINK_JOBS=1 ^
-         -DLLVM_BUILD_LLVM_DYLIB=ON -DLLVM_USE_CRT_RELEASE=MT
-cmake --build . --config release
-cmake --build . --config release --target install
+[Download LLVM](https://releases.llvm.org/download.html) **source code**. This was tested with LLVM 10.0.0.
+
+```powershell
+cd llvm-10.0.0.src
+cmake . -Thost=x64 -DLLVM_TARGETS_TO_BUILD="X86" -DLLVM_USE_CRT_RELEASE=MT -DBUILD_SHARED_LIBS=OFF
+cmake --build . --config Releas
+```
+
+## Building Crystal for Windows
+
+```bash
+$ CRYSTAL_CONFIG_PATH=lib bin/crystal run --cross-compile --target x86_64-pc-windows-msvc src/compiler/crystal.cr
+```
+
+```cmd
+> cl /c src\llvm\ext\llvm_ext.cc -I llvm-10.0.0.src\include
+> cl crystal.o pcre.lib gc.lib advapi32.lib libcmt.lib legacy_stdio_definitions.lib llvm_ext.obj llvm-10.0.0.src\Release\lib\LLVM*.lib /F10000000
+```
+
+### Building an example fully on Windows
+
+```cmd
+> set CRYSTAL_PATH=src
+> set LIB=%LIB%;C:\crystal
+> set TERM=dumb
+> crystal build hello.cr
+```
+
+### Using Windows Crystal to build Crystal
+
+```cmd
+> set LLVM_CONFIG=c:\crystal\llvm-10.0.0.src\Release\bin\llvm-config.exe
+> set SOURCE_DATE_EPOCH=0
+> crystal.exe build src\compiler\crystal.cr -Di_know_what_im_doing -Dwithout_playground -ocrystal2
 ```

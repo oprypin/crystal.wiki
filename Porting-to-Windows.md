@@ -14,7 +14,7 @@ Note some convenient options, unless you want to run both systems natively:
 
 ### C++ build tools
 
-Download [Build Tools for Visual Studio 2019](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2019) and install it, with "C++ build tools" and "C++ ATL".
+Download [Build Tools for Visual Studio 2019](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2019) and install it, with "C++ build tools" and "C++ ATL" (LLVM requires the latter).
 
 Either open it directly and set it up like in [**the screenshot**](https://i.imgur.com/QsDJnjw.png) or just run this command (keep the terminal open until it finishes):
 
@@ -22,7 +22,7 @@ Either open it directly and set it up like in [**the screenshot**](https://i.img
 .\vs_buildtools.exe --passive --norestart --wait --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.ATL --includeRecommended
 ```
 
-To use these tools (like *cl.exe*), one needs to run from *x64 Native Tools Command Prompt for VS 2019* (find it in the Start menu).
+To use these tools (like *cl.exe*), one needs to run from *x64 Native Tools Command Prompt for VS 2019* (find it in the Start menu). This is assumed from here onwards whenever a CMD (`> `) shell is involved.
 
 You can also turn any Command Prompt session into such a special one by running `"C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Auxiliary\Build\vcvarsall.bat"` in it.
 
@@ -78,98 +78,21 @@ The above instructions are adapted from the [continuous testing setup](https://g
 
 ## Hello World
 
-To compile your first program, start by running the following on Linux/macOS:
+To compile your first program, start by running the following on Linux / macOS:
 
 ```bash
 $ echo 'puts "Hello world!"' > hello_world.cr
 $ bin/crystal build --cross-compile --target x86_64-pc-windows-msvc hello_world.cr
 ```
 
-The compiler should emit an object file (`hello_world.o`) and print a suggested linker command. The object file needs to be copied onto a Windows machine, and put into the same directory that the libraries from before are in. After that, the linker command needs to be run there, from *x64 Native Tools Command Prompt for VS 2019*:
+The compiler should emit an object file (*hello_world.o*) and print a suggested linker command. The object file needs to be copied onto a Windows machine, and put into the same directory that the libraries from before are in. After that, the linker command needs to be run there, from *x64 Native Tools Command Prompt for VS 2019*:
 
 ```cmd
-> cd C:\Crystal
+> cd C:\crystal
 > cl "hello_world.o" "/Fehello_world" pcre.lib gc.lib advapi32.lib legacy_stdio_definitions.lib libcmt.lib
 > .\hello_world.exe
 Hello world!
 ```
-
-## Combining and automating the two steps
-
-### Windows as the main system
-
-If using WSL, one can always reach Crystal on Linux by running `bash -c crystal ...`
-
-### Windows as the dependent system
-
-One can [set up the SSH server](https://docs.microsoft.com/en-us/windows/iot-core/connect-your-device/ssh) on Windows and expose it on the network (e.g. Bridged Adapter in VirtualBox).
-
-Then this Bash script can initiate a build from the main system, then remotely link and run the executable:
-<details>
-<summary>Click to view</summary>
-
-```bash
-#!/bin/sh
-set -euo pipefail
-
-windows=User@192.168.122.76  # Change to your username and IP (`> ipconfig`)
-
-bin/crystal build --cross-compile --target x86_64-unknown-windows-msvc -o .build/cross "${@}"
-scp .build/cross.o $windows:'C:\Crystal\cross.obj'
-
-cat <<'EOF' | ssh $windows cmd
-"C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Auxiliary\Build\vcvarsall.bat" x64
-cd C:\Crystal
-del cross.exe
-cl cross.obj /Fecross pcre.lib gc.lib advapi32.lib libcmt.lib legacy_stdio_definitions.lib
-.\cross.exe
-EOF
-```
-</details>
-
-Or a more advanced version that allows passing args to the executable and avoids hardcoding the linker command:
-<details>
-<summary>Click to view</summary>
-
-```bash
-#!/bin/bash
-set -euo pipefail
-
-windows_host=User@192.168.122.76
-windows_path='C:\Crystal'
-
-link_command=$(bin/crystal build --cross-compile --target x86_64-pc-windows-msvc "${@}" | grep -E '^cl ')
-
-# Deduce the object name from the suggested linker command
-regex='"([^ ]+)\.o"'
-[[ $link_command =~ $regex ]]
-main_name="${BASH_REMATCH[1]}"
-
-# Pass arguments after double-dash to the executable.
-while [[ $# > 0 ]]; do
-    prev="$1"
-    shift
-    [[ $prev == '--' ]] && break
-done
-
-scp $main_name.o "$windows_host:$windows_path/"
-
-cat <<EOF | ssh "$windows_host" cmd
-"C:\\Program Files (x86)\\Microsoft Visual Studio\\2019\\BuildTools\\VC\\Auxiliary\\Build\\vcvarsall.bat" x64
-cd $windows_path
-del $main_name.exe
-$link_command
-.\\$main_name.exe ${*}
-EOF
-printf "\r"
-```
-</details>
-
-# Porting guidelines
-
-Just match namings 1:1 for types, functions and struct fields as much as possible. If Windows uses UPPERCASE, then use UPPERCASE, if it uses CamelCase then use CamelCase, and so on. The only exception is lowercased type names, which must be transformed. Habit in bindings is to CamelCase them (e.g. `size_t` -> `SizeT`).
-
-Binding functions can start with an uppercase letter since some versions back, so `LibC.GetTimeZoneInformation` or `LibC.LLVMDisposeModule` work nicely.
 
 # Running Crystal compiler on Windows (bootstrapping)
 
@@ -178,6 +101,9 @@ Binding functions can start with an uppercase letter since some versions back, s
 [Download LLVM](https://releases.llvm.org/download.html) **source code**. This was tested with LLVM 10.0.0.
 
 ```powershell
+iwr https://github.com/llvm/llvm-project/releases/download/llvmorg-10.0.0/llvm-10.0.0.src.tar.xz -OutFile llvm.tar.xz
+7z x llvm.tar.xz
+7z x llvm.tar
 cd llvm-10.0.0.src
 cmake . -Thost=x64 -DLLVM_TARGETS_TO_BUILD="X86" -DLLVM_USE_CRT_RELEASE=MT -DBUILD_SHARED_LIBS=OFF
 cmake --build . --config Release
@@ -185,13 +111,24 @@ cmake --build . --config Release
 
 ## Building Crystal for Windows
 
+This assumes you have Crystal source code on both the host system and on Windows.
+
 ```bash
 $ LLVM_TARGETS=X86 bin/crystal build --cross-compile --target x86_64-pc-windows-msvc src/compiler/crystal.cr
 ```
 
+Again, a suggested linker command will be printed, which you need to run on Windows after copying *crystal.o*.
+
+But before we get to that, also compile Crystal's LLVM extensions:
+
 ```cmd
 > cl /c src\llvm\ext\llvm_ext.cc -I llvm-10.0.0.src\include /Fosrc\llvm\ext\llvm_ext.obj
-> cl crystal.o pcre.lib gc.lib advapi32.lib libcmt.lib legacy_stdio_definitions.lib src\llvm\ext\llvm_ext.obj llvm-10.0.0.src\Release\lib\LLVM*.lib /F10000000
+```
+
+The linker command actually needs significant modifications to work:
+
+```cmd
+> cl crystal.o /Fecrystal src\llvm\ext\llvm_ext.obj llvm-10.0.0.src\Release\lib\LLVM*.lib pcre.lib gc.lib advapi32.lib legacy_stdio_definitions.lib libcmt.lib /F10000000
 ```
 
 ### Building an example fully on Windows
@@ -206,8 +143,14 @@ $ LLVM_TARGETS=X86 bin/crystal build --cross-compile --target x86_64-pc-windows-
 ### Using Windows Crystal to build Crystal
 
 ```cmd
-> set LLVM_CONFIG=c:\crystal\llvm-10.0.0.src\Release\bin\llvm-config.exe
+> set LLVM_CONFIG=C:\crystal\llvm-10.0.0.src\Release\bin\llvm-config.exe
 > set SOURCE_DATE_EPOCH=0
 > crystal.exe build src/compiler/crystal.cr -Di_know_what_im_doing -Dwithout_playground --link-flags=/F10000000 -ocrystal2
 > crystal2.exe build src/compiler/crystal.cr -Di_know_what_im_doing -Dwithout_playground --link-flags=/F10000000 -ocrystal3
 ```
+
+# Porting guidelines
+
+Just match namings 1:1 for types, functions and struct fields as much as possible. If Windows uses UPPERCASE, then use UPPERCASE, if it uses CamelCase then use CamelCase, and so on. The only exception is lowercased type names, which must be transformed. Habit in bindings is to CamelCase them (e.g. `size_t` -> `SizeT`).
+
+Binding functions can start with an uppercase letter since some versions back, so `LibC.GetTimeZoneInformation` or `LibC.LLVMDisposeModule` work nicely.

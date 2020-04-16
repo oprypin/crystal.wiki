@@ -70,7 +70,6 @@ cd ..
 
 mv pcre\Release\pcre.lib .
 mv bdwgc\Release\gc.lib .
-
 ```
 
 This should have created the `pcre.lib` and `gc.lib` files (static libraries) in the current folder; the rest can be deleted.
@@ -181,18 +180,18 @@ Binding functions can start with an uppercase letter since some versions back, s
 ```powershell
 cd llvm-10.0.0.src
 cmake . -Thost=x64 -DLLVM_TARGETS_TO_BUILD="X86" -DLLVM_USE_CRT_RELEASE=MT -DBUILD_SHARED_LIBS=OFF
-cmake --build . --config Releas
+cmake --build . --config Release
 ```
 
 ## Building Crystal for Windows
 
 ```bash
-$ CRYSTAL_CONFIG_PATH=lib bin/crystal run --cross-compile --target x86_64-pc-windows-msvc src/compiler/crystal.cr
+$ LLVM_TARGETS=X86 bin/crystal build --cross-compile --target x86_64-pc-windows-msvc src/compiler/crystal.cr
 ```
 
 ```cmd
-> cl /c src\llvm\ext\llvm_ext.cc -I llvm-10.0.0.src\include
-> cl crystal.o pcre.lib gc.lib advapi32.lib libcmt.lib legacy_stdio_definitions.lib llvm_ext.obj llvm-10.0.0.src\Release\lib\LLVM*.lib /F10000000
+> cl /c src\llvm\ext\llvm_ext.cc -I llvm-10.0.0.src\include /Fosrc\llvm\ext\llvm_ext.obj
+> cl crystal.o pcre.lib gc.lib advapi32.lib libcmt.lib legacy_stdio_definitions.lib src\llvm\ext\llvm_ext.obj llvm-10.0.0.src\Release\lib\LLVM*.lib /F10000000
 ```
 
 ### Building an example fully on Windows
@@ -201,7 +200,7 @@ $ CRYSTAL_CONFIG_PATH=lib bin/crystal run --cross-compile --target x86_64-pc-win
 > set CRYSTAL_PATH=src
 > set LIB=%LIB%;C:\crystal
 > set TERM=dumb
-> crystal build hello.cr
+> crystal.exe build hello.cr
 ```
 
 ### Using Windows Crystal to build Crystal
@@ -209,5 +208,6 @@ $ CRYSTAL_CONFIG_PATH=lib bin/crystal run --cross-compile --target x86_64-pc-win
 ```cmd
 > set LLVM_CONFIG=c:\crystal\llvm-10.0.0.src\Release\bin\llvm-config.exe
 > set SOURCE_DATE_EPOCH=0
-> crystal.exe build src\compiler\crystal.cr -Di_know_what_im_doing -Dwithout_playground -ocrystal2
+> crystal.exe build src/compiler/crystal.cr -Di_know_what_im_doing -Dwithout_playground --link-flags=/F10000000 -ocrystal2
+> crystal2.exe build src/compiler/crystal.cr -Di_know_what_im_doing -Dwithout_playground --link-flags=/F10000000 -ocrystal3
 ```
